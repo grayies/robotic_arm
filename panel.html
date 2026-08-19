@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<!--
+  panel.html  -  the web control panel of the robotic arm
+
+  THIS IS THE REAL PAGE. You can:
+
+    * open this file in your browser (double click) to see the design.
+      Without an ESP32 it shows demo numbers.
+
+    * put the address of your ESP32 in the API line below to control
+      the real machine from this file.
+
+  After you change something here, run:   python build_webpage.py
+  It copies this page into ../webpage.h, which is what the ESP32 sends.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robotic Arm - Color Sorter</title>
+<style>
+  :root{
+    --bg:#0f1720; --card:#18222e; --line:#25313f; --text:#e8eef5;
+    --dim:#8fa3b8; --accent:#22d3ee; --red:#ef4444; --green:#22c55e;
+    --blue:#3b82f6; --amber:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font-family:system-ui,Segoe UI,Roboto,sans-serif;font-size:15px}
+  header{position:sticky;top:0;z-index:5;background:#0f1720ee;
+         border-bottom:1px solid var(--line);
+         padding:14px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;flex:1}
+  .ip{color:var(--dim);font-size:13px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#33404f}
+  .dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+  main{padding:18px;display:grid;gap:16px;
+       grid-template-columns:repeat(auto-fit,minmax(320px,1fr));
+       max-width:1400px;margin:auto}
+  .card{background:var(--card);border:1px solid var(--line);
+        border-radius:14px;padding:16px}
+  .card h2{margin:0 0 14px;font-size:14px;text-transform:uppercase;
+           letter-spacing:.08em;color:var(--accent)}
+  .state{font-size:20px;font-weight:600;margin-bottom:14px}
+  .counters{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr));
+            gap:8px;text-align:center}
+  .counters div{background:#111a24;border-radius:10px;padding:10px 4px}
+  .counters b{display:block;font-size:26px;line-height:1.1}
+  .counters span{font-size:11px;color:var(--dim)}
+  .cRed b{color:var(--red)} .cGreen b{color:var(--green)}
+  .cBlue b{color:var(--blue)} .cTotal b{color:var(--amber)}
+  .cWait b{color:var(--accent)}
+  .sensors{display:flex;gap:16px;margin-top:14px;flex-wrap:wrap}
+  .sensor{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--dim)}
+  .chip{display:inline-block;padding:3px 12px;border-radius:20px;
+        font-size:13px;font-weight:600;background:#111a24}
+  .raw{color:var(--dim);font-size:12px;margin-top:10px;font-family:monospace}
+  button{background:#243040;color:var(--text);border:1px solid var(--line);
+         border-radius:9px;padding:10px 12px;font-size:14px;cursor:pointer}
+  button:hover{background:#2e3d50;border-color:var(--accent)}
+  button:active{transform:scale(.97)}
+  .buttons{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+  .bRed{border-color:#7f1d1d} .bGreen{border-color:#14532d} .bBlue{border-color:#1e3a8a}
+  .row{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .row label{flex:1;color:var(--dim);font-size:13px}
+  input[type=number]{width:82px;background:#111a24;color:var(--text);
+        border:1px solid var(--line);border-radius:8px;padding:7px;font-size:14px}
+  input[type=range]{flex:2;accent-color:var(--accent);min-width:110px}
+  .switch{width:52px;height:28px;border-radius:20px;background:#33404f;
+          border:none;position:relative;cursor:pointer;padding:0}
+  .switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;
+          border-radius:50%;background:#8fa3b8;transition:.15s}
+  .switch.on{background:#0e7490}
+  .switch.on::after{left:27px;background:var(--accent)}
+  footer{padding:18px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;
+         border-top:1px solid var(--line);margin-top:10px}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);
+         background:#243040;border:1px solid var(--accent);padding:10px 18px;
+         border-radius:10px;opacity:0;transition:.2s;pointer-events:none}
+  .toast.show{opacity:1}
+  .demo{background:var(--amber);color:#111a24;font-size:11px;font-weight:700;
+        padding:3px 9px;border-radius:20px;display:none}
+  .demo.show{display:inline-block}
+  .wide{grid-column:1/-1}
+  canvas{width:100%;height:auto;display:block;background:#111a24;
+         border-radius:10px}
+  .views{display:grid;gap:12px;margin-bottom:12px;
+         grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  /* the two pages of the panel */
+  .tabs{display:flex;gap:4px;background:#111a24;border:1px solid var(--line);
+        border-radius:10px;padding:3px}
+  .tab{background:none;border:none;border-radius:8px;padding:7px 16px;
+       font-size:13px;color:var(--dim);cursor:pointer}
+  .tab:hover{color:var(--text);background:#1c2735}
+  .tab.on{background:#0e7490;color:#fff}
+  .page{display:contents}
+  .page.hidden{display:none}
+  .hint{color:var(--dim);font-size:13px;line-height:1.5}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="dot" id="live"></div>
+  <h1>Robotic Arm &middot; Color Sorter</h1>
+  <nav class="tabs">
+    <button class="tab on" id="tabMachine" onclick="showPage('machine')">Machine</button>
+    <button class="tab"    id="tabPins"    onclick="showPage('pins')">Pins</button>
+  </nav>
+  <div class="demo" id="demoTag">DEMO - no ESP32</div>
+  <div class="ip" id="ip">connecting...</div>
+</header>
+
+<main>
+
+<!-- ============ PAGE 1 : the machine and its settings ============ -->
+<div class="page" id="pageMachine">
+
+  <!-- ---------- the drawing of the machine ---------- -->
+  <section class="card wide">
+    <h2>Production line <span id="simMode" style="color:var(--dim)"></span></h2>
+    <div class="views">
+      <canvas id="sim" width="760" height="400"></canvas>
+      <canvas id="simSide" width="760" height="400"></canvas>
+    </div>
+    <div class="buttons">
+      <button class="bRed"   onclick="simAddBlock('RED')">Put red block</button>
+      <button class="bGreen" onclick="simAddBlock('GREEN')">Put green block</button>
+      <button class="bBlue"  onclick="simAddBlock('BLUE')">Put blue block</button>
+      <button onclick="simAddBlock('')">Put random block</button>
+      <button onclick="simClear()">Clear the belt</button>
+    </div>
+  </section>
+
+  <!-- ---------- what the machine is doing ---------- -->
+  <section class="card">
+    <h2>Status</h2>
+    <div class="state" id="state">-</div>
+
+    <div class="counters">
+      <div class="cRed"><b id="cRed">0</b><span>RED</span></div>
+      <div class="cGreen"><b id="cGreen">0</b><span>GREEN</span></div>
+      <div class="cBlue"><b id="cBlue">0</b><span>BLUE</span></div>
+      <div class="cTotal"><b id="cTotal">0</b><span>PASSED</span></div>
+      <div class="cWait"><b id="cWait">0</b><span>WAITING</span></div>
+    </div>
+
+    <div class="sensors">
+      <div class="sensor"><div class="dot" id="irStart"></div>IR start</div>
+      <div class="sensor"><div class="dot" id="irCount"></div>IR counter</div>
+      <div class="sensor"><div class="dot" id="irEnd"></div>IR end</div>
+    </div>
+
+    <div class="raw">last color: <span class="chip" id="lastColor">-</span>
+      &nbsp; R=<span id="rawR">0</span> G=<span id="rawG">0</span> B=<span id="rawB">0</span></div>
+  </section>
+
+  <!-- ---------- buttons ---------- -->
+  <section class="card">
+    <h2>Machine</h2>
+    <div class="row">
+      <label>Automatic sorting</label>
+      <button class="switch" id="autoSwitch" onclick="toggleAuto()"></button>
+    </div>
+    <div class="buttons">
+      <button onclick="cmd('belt-run')">Belt run</button>
+      <button onclick="cmd('belt-stop')">Belt stop</button>
+      <button onclick="cmd('belt-to-end')">Move to end</button>
+      <button onclick="cmd('read-color')">Read color</button>
+      <button onclick="cmd('arm-home')">Arm home</button>
+      <button onclick="cmd('arm-pick')">Arm pick</button>
+      <button class="bRed"   onclick="cmd('drop-red')">Drop red</button>
+      <button class="bGreen" onclick="cmd('drop-green')">Drop green</button>
+      <button class="bBlue"  onclick="cmd('drop-blue')">Drop blue</button>
+      <button onclick="cmd('sort-now')">Sort now</button>
+      <button onclick="cmd('reset-counters')">Reset counters</button>
+    </div>
+  </section>
+
+  <!-- ---------- move the arm by hand ---------- -->
+  <section class="card">
+    <h2>Arm jog (live)</h2>
+    <div id="jog"></div>
+    <div class="raw">Move the arm here, read the angle, then write it
+      in the angle settings.</div>
+  </section>
+
+  <!-- ---------- every setting that is not a pin ---------- -->
+  <div id="settings" style="display:contents"></div>
+
+</div>
+
+<!-- ============ PAGE 2 : only the pins ============ -->
+<div class="page hidden" id="pagePins">
+
+  <section class="card wide">
+    <h2>Pins</h2>
+    <div class="hint">
+      Changing a pin works at once: the ESP32 lets go of the old pin and takes
+      the new one, without restarting. Do it while the machine is stopped.<br>
+      Press <b>Save to ESP32 memory</b> at the bottom to keep your pins after a
+      power cut.
+    </div>
+  </section>
+
+  <div id="settingsPins" style="display:contents"></div>
+
+</div>
+
+</main>
+
+<footer>
+  <button onclick="cmd('save')">Save to ESP32 memory</button>
+  <button onclick="reloadSaved()">Reload saved</button>
+  <button onclick="cmd('forget')">Forget saved</button>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   WHERE IS THE ESP32 ?
+   ''                      = the page is served by the ESP32 itself
+   'http://192.168.1.55'   = to control a real ESP32 from this file
+   ============================================================ */
+var API = '';
+
+var demoMode = false;         // becomes true when no ESP32 answers
+var SETTINGS_BY_KEY = {};     // every setting, found by its name
+
+
+/* ---------- the settings used when no ESP32 answers ----------
+   (the same 39 lines as the table in settings.ino)              */
+function demoSetting(group, key, label, kind, value, min, max, decimal){
+  return {group:group, key:key, label:label, kind:kind,
+          value:value, min:min, max:max, decimal:!!decimal};
+}
+
+var DEMO_SETTINGS = [
+  demoSetting('Arm: where it turns','baseAtBelt','Belt - take here','a',180,0,180),
+  demoSetting('Arm: where it turns','baseRedBox','Red box','a',30,0,180),
+  demoSetting('Arm: where it turns','baseGreenBox','Green box','a',90,0,180),
+  demoSetting('Arm: where it turns','baseBlueBox','Blue box','a',150,0,180),
+
+  demoSetting('Arm: taking the block','shoulderDown','Shoulder down','a',40,0,180),
+  demoSetting('Arm: taking the block','elbowDown','Elbow down','a',50,0,180),
+  demoSetting('Arm: taking the block','gripperClosed','Claw closed','a',110,0,180),
+
+  demoSetting('Arm: dropping in the box','shoulderDrop','Shoulder drop','a',60,0,180),
+  demoSetting('Arm: dropping in the box','elbowDrop','Elbow drop','a',20,0,180),
+  demoSetting('Arm: dropping in the box','gripperOpen','Claw open','a',60,0,180),
+
+  demoSetting('Arm: rest and speed','shoulderHome','Shoulder rest','a',90,0,180),
+  demoSetting('Arm: rest and speed','elbowHome','Elbow rest','a',90,0,180),
+  demoSetting('Arm: rest and speed','armSpeedMs','Step delay (ms)','n',15,1,100),
+
+  demoSetting('Belt','irDetected','IR gives 1 on block','b',0,0,1),
+  demoSetting('Belt','beltRunSpeed','Run speed','a',180,0,180),
+  demoSetting('Belt','beltStopSpeed','Stop point','a',90,0,180),
+  demoSetting('Belt','beltSettleMs','Settle time (ms)','n',400,0,3000),
+  demoSetting('Belt','beltTimeoutMs','Safety timeout (ms)','n',10000,1000,60000),
+
+  demoSetting('Color sensor','colorSettleMs','Filter wait (ms)','n',60,5,500),
+  demoSetting('Color sensor','redGain','Red gain','n',1,0,10,true),
+  demoSetting('Color sensor','greenGain','Green gain','n',1,0,10,true),
+  demoSetting('Color sensor','blueGain','Blue gain','n',1,0,10,true),
+
+  demoSetting('Pins: belt','pinIrStart','IR start','p',34,0,39),
+  demoSetting('Pins: belt','pinIrCount','IR counter','p',35,0,39),
+  demoSetting('Pins: belt','pinIrEnd','IR end','p',32,0,39),
+  demoSetting('Pins: belt','pinBeltServo','Belt servo','p',13,0,39),
+
+  demoSetting('Pins: arm','pinArmBase','Base servo','p',4,0,39),
+  demoSetting('Pins: arm','pinArmShoulder','Shoulder servo','p',16,0,39),
+  demoSetting('Pins: arm','pinArmElbow','Elbow servo','p',17,0,39),
+  demoSetting('Pins: arm','pinArmGripper','Claw servo','p',18,0,39),
+
+  demoSetting('Pins: color sensor','pinColorS0','S0','p',25,0,39),
+  demoSetting('Pins: color sensor','pinColorS1','S1','p',26,0,39),
+  demoSetting('Pins: color sensor','pinColorS2','S2','p',27,0,39),
+  demoSetting('Pins: color sensor','pinColorS3','S3','p',14,0,39),
+  demoSetting('Pins: color sensor','pinColorOut','OUT','p',33,0,39),
+
+  demoSetting('Pins: screen','pinLcdSda','SDA pin','p',21,0,39),
+  demoSetting('Pins: screen','pinLcdScl','SCL pin','p',22,0,39),
+  demoSetting('Pins: screen','lcdAddress','I2C address','n',39,0,127),
+  demoSetting('Pins: screen','lcdColumns','Columns','n',16,8,20),
+  demoSetting('Pins: screen','lcdRows','Rows','n',2,1,4)
+];
+
+
+/* ---------- small helpers ---------- */
+function el(id){ return document.getElementById(id); }
+
+function toast(text){
+  var t = el('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  setTimeout(function(){ t.classList.remove('show'); }, 1200);
+}
+
+// Talks to the ESP32. If nobody answers we go to demo mode.
+function api(path){
+  return fetch(API + path).then(function(r){
+    if(r.status === 409){ toast('Machine is busy'); }
+    return r;
+  });
+}
+
+// demoAnswer can be a value or a function that makes the answer.
+function getJson(path, demoAnswer){
+  return api(path)
+    .then(function(r){ return r.json(); })
+    .catch(function(){
+      demoMode = true;
+      el('demoTag').classList.add('show');
+      return (typeof demoAnswer === 'function') ? demoAnswer() : demoAnswer;
+    });
+}
+
+// All the buttons. Without an ESP32 the simulation does the work.
+function cmd(name){
+  toast(name);
+  if(demoMode){ simCommand(name); return; }
+  api('/api/command?name=' + name);
+}
+
+function toggleAuto(){
+  var on = el('autoSwitch').classList.contains('on');
+  cmd(on ? 'auto-off' : 'auto-on');
+}
+
+function reloadSaved(){
+  cmd('load');
+  setTimeout(loadSettings, 600);
+}
+
+// Called by every setting control when the user changes it.
+function setValue(key, value){
+  toast(key + ' = ' + value);
+  if(SETTINGS_BY_KEY[key]){                  // the simulation reads it too
+    SETTINGS_BY_KEY[key].value = parseFloat(value);
+  }
+  if(demoMode){ return; }
+  api('/api/set?key=' + key + '&value=' + value);
+}
+
+/*  The 4 jog sliders.
+
+    While you drag, the browser gives a new angle many times per second.
+    We keep only the LAST one and send it as soon as the ESP32 has
+    answered the one before, so old angles never pile up in a queue and
+    the arm follows the slider without lagging behind.                */
+var jogWanted  = {};    // the newest angle you asked for
+var jogSending = {};    // is a request already on its way?
+var jogTouched = {};    // when you last moved this slider
+
+function jog(servoName, angle){
+  jogTouched[servoName] = Date.now();
+
+  if(demoMode){ sim.angles[servoName] = parseInt(angle, 10); return; }
+
+  jogWanted[servoName] = angle;
+  jogSendNext(servoName);
+}
+
+function jogSendNext(name){
+  if(jogSending[name] || jogWanted[name] === undefined){ return; }
+
+  var angle = jogWanted[name];
+  jogWanted[name]  = undefined;
+  jogSending[name] = true;
+
+  // fetch, not api(): a "busy" answer here must not pop a toast at
+  // every step while you are dragging
+  fetch(API + '/api/jog?servo=' + name + '&angle=' + angle)
+    .catch(function(){})
+    .then(function(){
+      jogSending[name] = false;
+      jogSendNext(name);        // send the newest angle, if you kept moving
+    });
+}
+
+
+/* ---------- the arm jog sliders ---------- */
+var jogServos = ['base', 'shoulder', 'elbow', 'gripper'];
+
+function buildJog(){
+  var html = '';
+  jogServos.forEach(function(name){
+    html +=
+      '<div class="row"><label>' + name + '</label>' +
+      '<input type="range" min="0" max="180" id="jog_' + name + '"' +
+      ' oninput="el(\'jogNum_' + name + '\').value=this.value;' +
+      ' jog(\'' + name + '\',this.value)">' +
+      '<input type="number" min="0" max="180" id="jogNum_' + name + '"' +
+      ' onchange="el(\'jog_' + name + '\').value=this.value;' +
+      ' jog(\'' + name + '\',this.value)"></div>';
+  });
+  el('jog').innerHTML = html;
+}
+
+
+/* ---------- the settings, made from /api/settings ---------- */
+function loadSettings(){
+  getJson('/api/settings', DEMO_SETTINGS).then(function(list){
+    var groups = {};
+    var order  = [];
+
+    list.forEach(function(s){
+      if(!groups[s.group]){ groups[s.group] = []; order.push(s.group); }
+      groups[s.group].push(s);
+      SETTINGS_BY_KEY[s.key] = s;        // the simulation reads the values here
+    });
+
+    // the pin cards go on the second page, everything else on the first
+    var machineHtml = '';
+    var pinsHtml    = '';
+
+    order.forEach(function(group){
+      var card = '<section class="card"><h2>' + group + '</h2>';
+      groups[group].forEach(function(s){ card += control(s); });
+      card += '</section>';
+
+      if(group.indexOf('Pins') === 0){ pinsHtml += card; }
+      else                           { machineHtml += card; }
+    });
+
+    el('settings').innerHTML     = machineHtml;
+    el('settingsPins').innerHTML = pinsHtml;
+  });
+}
+
+// Shows one of the two pages of the panel.
+var currentPage = 'machine';
+
+function showPage(which){
+  currentPage = which;
+  el('pageMachine').classList.toggle('hidden', which !== 'machine');
+  el('pagePins').classList.toggle('hidden',    which !== 'pins');
+  el('tabMachine').classList.toggle('on', which === 'machine');
+  el('tabPins').classList.toggle('on',    which === 'pins');
+}
+
+// Makes one line of the settings cards.
+function control(s){
+  var label = '<div class="row"><label>' + s.label + '</label>';
+
+  // a switch: 0 or 1
+  if(s.kind === 'b'){
+    return label +
+      '<button class="switch ' + (s.value == 1 ? 'on' : '') + '"' +
+      ' onclick="this.classList.toggle(\'on\');' +
+      ' setValue(\'' + s.key + '\', this.classList.contains(\'on\')?1:0)"></button></div>';
+  }
+
+  // an angle: slider + number box
+  if(s.kind === 'a'){
+    return label +
+      '<input type="range" min="' + s.min + '" max="' + s.max + '"' +
+      ' value="' + s.value + '" id="sld_' + s.key + '"' +
+      ' oninput="el(\'num_' + s.key + '\').value=this.value"' +
+      ' onchange="setValue(\'' + s.key + '\',this.value)">' +
+      '<input type="number" id="num_' + s.key + '" value="' + Math.round(s.value) + '"' +
+      ' onchange="el(\'sld_' + s.key + '\').value=this.value;' +
+      ' setValue(\'' + s.key + '\',this.value)"></div>';
+  }
+
+  // a pin or a plain number
+  var step  = s.decimal ? 0.05 : 1;
+  var shown = s.decimal ? s.value : Math.round(s.value);
+  return label +
+    '<input type="number" step="' + step + '" min="' + s.min + '" max="' + s.max + '"' +
+    ' value="' + shown + '" onchange="setValue(\'' + s.key + '\',this.value)"></div>';
+}
+
+
+/* ---------- read the machine every half second ---------- */
+function refresh(){
+  getJson('/api/status', simStatus).then(function(s){
+    if(!demoMode){ simMirror(s); }   // the drawing follows the real machine
+    el('live').classList.toggle('on', !demoMode);
+    el('ip').textContent        = s.ip;
+    el('state').textContent     = s.state;
+    el('cRed').textContent      = s.red;
+    el('cGreen').textContent    = s.green;
+    el('cBlue').textContent     = s.blue;
+    el('cTotal').textContent    = s.total;
+    el('cWait').textContent     = s.waiting;
+    el('lastColor').textContent = s.lastColor;
+    el('rawR').textContent      = s.rawRed;
+    el('rawG').textContent      = s.rawGreen;
+    el('rawB').textContent      = s.rawBlue;
+
+    el('irStart').classList.toggle('on', s.irStart);
+    el('irCount').classList.toggle('on', s.irCount);
+    el('irEnd').classList.toggle('on', s.irEnd);
+    el('autoSwitch').classList.toggle('on', s.auto);
+
+    // The jog sliders follow the real arm, but never fight the one you
+    // are holding: a slider you just moved is left alone for a moment.
+    jogServos.forEach(function(name){
+      var slider    = el('jog_' + name);
+      var justMoved = Date.now() - (jogTouched[name] || 0) < 900;
+
+      if(slider && !justMoved && document.activeElement !== slider){
+        slider.value = s[name];
+        el('jogNum_' + name).value = s[name];
+      }
+    });
+  });
+}
+
+/* the page is started at the end of the next script */
+</script>
+
+
+<script>
+/* ============================================================
+   THE SIMULATION OF THE PRODUCTION LINE
+   ------------------------------------------------------------
+   Without an ESP32 this is a small copy of the sketch: it does
+   the same 3 steps with the same settings, so you can try your
+   angles and speeds on the screen before touching the machine.
+
+   With an ESP32 it stops thinking and only draws what the real
+   machine says in /api/status.
+   ============================================================ */
+
+// where the 3 IR sensors are on the belt (0 = start, 1 = end)
+var SENSOR_AT = { start:0.06, count:0.50, end:0.94 };
+
+var sim = {
+  auto:      true,
+  step:      'idle',     // idle -> belt -> settle -> read -> sorting
+  state:     'Waiting for block',
+  beltOn:    false,
+  beltTime:  0,          // for the safety timeout
+  phase:     0,          // only for the moving stripes
+  wait:      0,
+  blocks:    [],         // {x:0..1, color:'RED', counted:false}
+  blocksIn:  0,          // put on the belt, seen by the start sensor
+  blocksSorted: 0,       // finished
+  startSeen: false,      // the block on the start sensor is already counted
+  holding:   null,       // the color the claw is holding
+  sorting:   'RED',      // the color of the block being sorted
+  queue:     [],         // the arm movements still to do
+  angles:    {base:90, shoulder:90, elbow:90, gripper:60},
+  counts:    {red:0, green:0, blue:0, total:0},
+  lastColor: '-',
+  raw:       {r:0, g:0, b:0},
+  mirror:    null        // what the real ESP32 says about the sensors
+};
+
+// Reads one setting. The panel keeps them all in SETTINGS_BY_KEY,
+// so moving a slider changes the simulation at once.
+function settingValue(key, fallback){
+  var s = SETTINGS_BY_KEY[key];
+  return s ? Number(s.value) : fallback;
+}
+
+
+/* ---------- the blocks on the belt ---------- */
+
+function simAddBlock(color){
+  if(!demoMode){ toast('only in the simulation'); return; }
+
+  var all = ['RED', 'GREEN', 'BLUE'];
+
+  // A new block queues up behind the ones already on the belt. The gap
+  // must be BIGGER than what the start sensor can see (0.05 either side),
+  // or the sensor never goes clear between two blocks and counts them
+  // as one — which is just as true on the real belt.
+  var x = SENSOR_AT.start;
+  sim.blocks.forEach(function(b){ x = Math.min(x, b.x - 0.15); });
+
+  sim.blocks.push({
+    x:       Math.max(-0.5, x),
+    color:   color || all[Math.floor(Math.random() * 3)],
+    counted: false
+  });
+}
+
+function simClear(){
+  sim.blocks       = [];
+  sim.blocksIn     = 0;
+  sim.blocksSorted = 0;
+  sim.startSeen    = false;
+  sim.holding = null;
+  sim.queue   = [];
+  sim.step    = 'idle';
+  sim.beltOn  = false;
+  sim.state   = 'Waiting for block';
+}
+
+// Counts every new block that arrives on the start sensor, exactly like
+// countBlockAtStart() in belt.ino.
+function simCountAtStart(){
+  if(simSensor('start') && !sim.startSeen){
+    sim.blocksIn++;
+    sim.startSeen = true;
+  }
+  if(!simSensor('start')){
+    sim.startSeen = false;
+  }
+}
+
+// How many blocks are on the belt but not sorted yet.
+function simWaiting(){
+  return sim.blocksIn - sim.blocksSorted;
+}
+
+// Is one of the 3 IR sensors seeing a block?
+function simSensor(which){
+  if(!demoMode){ return sim.mirror ? sim.mirror[which] : false; }
+
+  return sim.blocks.some(function(b){
+    return Math.abs(b.x - SENSOR_AT[which]) < 0.05;
+  });
+}
+
+function simBlockAtEnd(){
+  for(var i = 0; i < sim.blocks.length; i++){
+    if(sim.blocks[i].x >= SENSOR_AT.end - 0.05){ return sim.blocks[i]; }
+  }
+  return null;
+}
+
+
+/* ---------- the arm : the same movements as arm.ino ---------- */
+
+function simMove(joint, angle){ sim.queue.push({joint:joint, angle:angle}); }
+function simWait(ms){ sim.queue.push({wait:ms}); }
+
+function simArmHome(){
+  simMove('gripper',  settingValue('gripperOpen', 60));
+  simMove('elbow',    settingValue('elbowHome', 90));
+  simMove('shoulder', settingValue('shoulderHome', 90));
+  simMove('base',     settingValue('baseAtBelt', 90));
+}
+
+function simArmPick(){
+  simMove('base',     settingValue('baseAtBelt', 90));
+  simMove('gripper',  settingValue('gripperOpen', 60));
+  simMove('shoulder', settingValue('shoulderDown', 40));
+  simMove('elbow',    settingValue('elbowDown', 50));
+  simMove('gripper',  settingValue('gripperClosed', 110));
+  simWait(300);
+  simMove('elbow',    settingValue('elbowHome', 90));
+  simMove('shoulder', settingValue('shoulderHome', 90));
+}
+
+function simArmDropAt(boxAngle){
+  simMove('base',     boxAngle);
+  simMove('shoulder', settingValue('shoulderDrop', 60));
+  simMove('elbow',    settingValue('elbowDrop', 20));      // go down to the box
+  simMove('gripper',  settingValue('gripperOpen', 60));
+  simWait(300);
+  simMove('elbow',    settingValue('elbowHome', 90));      // stand up again
+  simMove('shoulder', settingValue('shoulderHome', 90));
+}
+
+function simBoxAngle(color){
+  if(color === 'RED'){   return settingValue('baseRedBox', 30); }
+  if(color === 'GREEN'){ return settingValue('baseGreenBox', 90); }
+  return settingValue('baseBlueBox', 150);
+}
+
+// One degree every armSpeedMs, exactly like moveServo() in arm.ino.
+function simMoveArm(dt){
+  if(sim.queue.length === 0){ return; }
+  var job = sim.queue[0];
+
+  if(job.wait !== undefined){
+    job.wait -= dt;
+    if(job.wait <= 0){ sim.queue.shift(); }
+    return;
+  }
+
+  var degrees = dt / Math.max(1, settingValue('armSpeedMs', 15));
+  var now     = sim.angles[job.joint];
+  var left    = job.angle - now;
+
+  if(Math.abs(left) <= degrees){
+    sim.angles[job.joint] = job.angle;
+    simClawArrived(job.joint);
+    sim.queue.shift();
+  } else {
+    sim.angles[job.joint] = now + (left > 0 ? degrees : -degrees);
+  }
+}
+
+// The claw takes the block, or lets it go.
+function simClawArrived(joint){
+  if(joint !== 'gripper'){ return; }
+
+  if(sim.angles.gripper === settingValue('gripperClosed', 110) && !sim.holding){
+    var block = simBlockAtEnd();
+    if(block){
+      sim.holding = block.color;
+      sim.blocks.splice(sim.blocks.indexOf(block), 1);
+    }
+  }
+  if(sim.angles.gripper === settingValue('gripperOpen', 60) && sim.holding){
+    sim.holding = null;
+  }
+}
+
+
+/* ---------- the belt ---------- */
+
+function simMoveBelt(dt){
+  if(!sim.beltOn){ return; }
+
+  // (run - stop) is what a real continuous servo understands
+  var speed = (settingValue('beltRunSpeed', 180) -
+               settingValue('beltStopSpeed', 90)) / 90;
+
+  sim.phase += speed * dt * 0.06;
+
+  sim.blocks.forEach(function(b){
+    b.x = Math.max(-0.5, Math.min(1, b.x + speed * dt * 0.00025));
+
+    if(!b.counted && Math.abs(b.x - SENSOR_AT.count) < 0.05){
+      b.counted = true;
+      sim.counts.total++;          // the middle sensor counts it
+    }
+  });
+}
+
+
+/* ---------- the color sensor ---------- */
+
+// What a TCS3200 gives: a small number for its own color.
+var COLOR_RAW = {
+  RED:   {r:38,  g:122, b:130},
+  GREEN: {r:126, g:44,  b:120},
+  BLUE:  {r:132, g:116, b:41}
+};
+
+function simReadColor(block){
+  var real = COLOR_RAW[block ? block.color : 'RED'];
+
+  sim.raw.r = real.r * settingValue('redGain', 1);
+  sim.raw.g = real.g * settingValue('greenGain', 1);
+  sim.raw.b = real.b * settingValue('blueGain', 1);
+
+  // the smallest one wins, like readColor() in color.ino
+  if(sim.raw.r <= sim.raw.g && sim.raw.r <= sim.raw.b){ sim.lastColor = 'RED'; }
+  else if(sim.raw.g <= sim.raw.b){ sim.lastColor = 'GREEN'; }
+  else { sim.lastColor = 'BLUE'; }
+
+  return sim.lastColor;
+}
+
+
+/* ---------- the 3 steps, like loop() in robotic_ARM.ino ---------- */
+
+function simMachine(dt){
+
+  if(sim.step === 'idle'){
+    if(!sim.auto || sim.queue.length){ return; }
+    if(simWaiting() === 0){ sim.state = 'Waiting for block'; return; }
+    sim.step     = 'belt';
+    sim.beltTime = 0;
+  }
+
+  // ---------- STEP 1 : from the start to the end ----------
+  if(sim.step === 'belt'){
+    sim.state    = 'Belt running';
+    sim.beltOn   = true;
+    sim.beltTime += dt;
+
+    if(simSensor('end')){
+      sim.beltOn = false;
+      sim.wait   = settingValue('beltSettleMs', 400);
+      sim.step   = 'settle';
+    }
+    else if(sim.beltTime > settingValue('beltTimeoutMs', 10000)){
+      sim.beltOn = false;
+      sim.blocksSorted++;              // forget it, like the sketch does
+      sim.state  = 'Timeout! Belt stopped';
+      sim.step   = 'idle';
+    }
+    return;
+  }
+
+  if(sim.step === 'settle'){
+    sim.wait -= dt;
+    if(sim.wait <= 0){ sim.step = 'read'; }
+    return;
+  }
+
+  // ---------- STEP 2 : color + arm ----------
+  if(sim.step === 'read'){
+    sim.state   = 'Reading color';
+    sim.sorting = simReadColor(simBlockAtEnd());
+
+    simArmPick();
+    simArmDropAt(simBoxAngle(sim.sorting));
+    simArmHome();
+
+    sim.step = 'sorting';
+    return;
+  }
+
+  if(sim.step === 'sorting'){
+    sim.state = 'Arm sorting the ' + sim.sorting + ' block';
+
+    // ---------- STEP 3 : counters ----------
+    if(sim.queue.length === 0){
+      simCount(sim.sorting);
+      sim.blocksSorted++;
+      sim.step  = 'idle';
+      sim.state = simWaiting() > 0 ? 'Next block' : 'Waiting for block';
+    }
+  }
+}
+
+// One turn of the machine, the same way loop() turns in the sketch:
+// move what is moving, watch the start sensor, then do the 3 steps.
+// Everything that runs the simulation goes through here.
+function simTick(dt){
+  simMoveArm(dt);
+  simMoveBelt(dt);
+  simCountAtStart();
+  simMachine(dt);
+}
+
+function simCount(color){
+  if(color === 'RED'){        sim.counts.red++; }
+  else if(color === 'GREEN'){ sim.counts.green++; }
+  else {                      sim.counts.blue++; }
+}
+
+
+/* ---------- the buttons of the panel, without an ESP32 ---------- */
+
+function simCommand(name){
+  if(name === 'auto-on'){        sim.auto = true;  sim.state = 'Waiting for block'; }
+  if(name === 'auto-off'){       sim.auto = false; sim.state = 'Manual'; }
+  if(name === 'reset-counters'){ sim.counts = {red:0, green:0, blue:0, total:0}; }
+
+  if(name === 'belt-run'){    sim.beltOn = true;  sim.state = 'Belt running'; }
+  if(name === 'belt-stop'){   sim.beltOn = false; sim.state = 'Belt stopped'; }
+  if(name === 'belt-to-end'){ sim.step = 'belt';  sim.beltTime = 0; }
+
+  if(name === 'read-color'){ simReadColor(simBlockAtEnd()); }
+  if(name === 'arm-home'){   simArmHome(); }
+  if(name === 'arm-pick'){   simArmPick(); }
+
+  if(name === 'drop-red'){   simArmDropAt(simBoxAngle('RED'));   simArmHome(); }
+  if(name === 'drop-green'){ simArmDropAt(simBoxAngle('GREEN')); simArmHome(); }
+  if(name === 'drop-blue'){  simArmDropAt(simBoxAngle('BLUE'));  simArmHome(); }
+
+  if(name === 'sort-now'){
+    sim.sorting = simReadColor(simBlockAtEnd());
+    simArmPick();
+    simArmDropAt(simBoxAngle(sim.sorting));
+    simArmHome();
+    sim.step = 'sorting';
+  }
+}
+
+// The answer the panel reads when there is no ESP32.
+function simStatus(){
+  return {
+    state: sim.state,
+    busy:  sim.step !== 'idle',
+    auto:  sim.auto,
+    ip:    'simulation (no ESP32)',
+    red:   sim.counts.red,
+    green: sim.counts.green,
+    blue:  sim.counts.blue,
+    total: sim.counts.total,
+    waiting: simWaiting(),
+    lastColor: sim.lastColor,
+    rawRed:    Math.round(sim.raw.r),
+    rawGreen:  Math.round(sim.raw.g),
+    rawBlue:   Math.round(sim.raw.b),
+    irStart:   simSensor('start'),
+    irCount:   simSensor('count'),
+    irEnd:     simSensor('end'),
+    base:      Math.round(sim.angles.base),
+    shoulder:  Math.round(sim.angles.shoulder),
+    elbow:     Math.round(sim.angles.elbow),
+    gripper:   Math.round(sim.angles.gripper)
+  };
+}
+
+// With a real ESP32 the drawing copies the real machine.
+function simMirror(s){
+  sim.angles.base     = s.base;
+  sim.angles.shoulder = s.shoulder;
+  sim.angles.elbow    = s.elbow;
+  sim.angles.gripper  = s.gripper;
+
+  sim.mirror    = {start:s.irStart, count:s.irCount, end:s.irEnd};
+  sim.counts    = {red:s.red, green:s.green, blue:s.blue, total:s.total};
+  sim.lastColor = s.lastColor;
+  sim.state     = s.state;
+  sim.auto      = s.auto;
+  sim.beltOn    = (s.state === 'Belt running');
+}
+
+
+/* ============================================================
+   THE DRAWING
+   ============================================================ */
+
+var COLORS = {RED:'#ef4444', GREEN:'#22c55e', BLUE:'#3b82f6', GRAY:'#8fa3b8'};
+
+/*  The whole cell is drawn from the top, like looking down on the table.
+
+    The arm turns around PIVOT. The end of the belt and the 3 boxes are
+    drawn at a fixed place, and the arm is drawn as long as it REALLY
+    reaches with your angles. So:
+      - with good angles the claw touches the belt and the boxes
+      - with bad angles you see the arm stop too short of them          */
+var CELL = {
+  pivot:      {x:380, y:322},
+  beltRadius: 153,   // how far the end of the belt is from the arm
+  binRadius:  127,   // how far the 3 boxes are from the arm
+  scale:      96,    // pixels for one unit of reach
+  upper:      1.00,  // length of the upper arm
+  fore:       0.83   // length of the forearm
+};
+
+// How far the claw is from the middle of the arm, seen from the top.
+// Folded up (shoulder 90, elbow 90) the arm reaches almost nothing.
+function armReach(shoulder, elbow){
+  var upper = Math.cos(shoulder * Math.PI / 180);
+  var fore  = Math.cos((shoulder + elbow - 90) * Math.PI / 180);
+  var reach = CELL.scale * (CELL.upper * upper + CELL.fore * fore);
+  return Math.max(14, reach);
+}
+
+// Turns a base angle (0..180) into a point around the arm.
+function cellPoint(angle, radius){
+  var a = (180 + angle) * Math.PI / 180;
+  return {x: CELL.pivot.x + radius * Math.cos(a),
+          y: CELL.pivot.y + radius * Math.sin(a)};
+}
+
+function title(g, text, x, y){
+  g.fillStyle = COLORS.GRAY;
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  g.fillText(text, x, y);
+}
+
+// The same machine is drawn twice: from the top (where the arm turns)
+// and from the side (where it goes up and down). Both use the same
+// arm lengths, so the two pictures always agree with each other.
+function drawScene(dt){
+  drawTopView();
+  drawSideView(dt || 16);
+}
+
+function drawTopView(){
+  var g = el('sim').getContext('2d');
+
+  g.clearRect(0, 0, 760, 400);
+  g.font = '11px system-ui, sans-serif';
+  g.lineCap = 'round';
+
+  title(g, 'FROM THE TOP  -  the base turns', 20, 22);
+
+  drawBins(g);
+  drawBeltTop(g);
+  drawArmTop(g);
+
+  g.fillStyle = COLORS.GRAY;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.fillText('base ' + Math.round(sim.angles.base) + ' deg', 380, 392);
+}
+
+
+/* ---------- the belt ---------- */
+
+// The belt ends where the arm picks, and goes away from the arm.
+function beltGeometry(){
+  var pick = cellPoint(settingValue('baseAtBelt', 180), CELL.beltRadius);
+  var dir  = (pick.x >= CELL.pivot.x) ? 1 : -1;
+  var room = (dir > 0) ? (746 - pick.x) : (pick.x - 14);
+
+  return {pick:pick, dir:dir, len: Math.min(250, Math.max(120, room))};
+}
+
+// Where a block is on the screen. t = 0 is the beginning of the belt and
+// t = SENSOR_AT.end is the place where the arm picks, so a block that
+// stops on the last IR sensor sits exactly under the claw.
+function beltPointX(belt, t){
+  return belt.pick.x + belt.dir * belt.len * (SENSOR_AT.end - t) / SENSOR_AT.end;
+}
+
+function drawBeltTop(g){
+  var belt = beltGeometry();
+  var top  = belt.pick.y - 15;
+  var left = Math.min(belt.pick.x, beltPointX(belt, 0));
+
+  g.fillStyle = '#243040';
+  g.fillRect(left, top, belt.len, 30);
+
+  // the slats move when the belt runs
+  var shift = ((sim.phase % 16) + 16) % 16;
+  g.strokeStyle = '#33404f';
+  g.lineWidth = 3;
+  for(var i = 0; i < 18; i++){
+    var x = left + ((i * 16 + shift) % belt.len);
+    g.beginPath();
+    g.moveTo(x, top + 2);
+    g.lineTo(x, top + 28);
+    g.stroke();
+  }
+
+  // the color sensor, over the end of the belt
+  g.fillStyle = '#243040';
+  g.fillRect(belt.pick.x - 17, top - 26, 34, 20);
+  g.fillStyle = COLORS[sim.lastColor] || COLORS.GRAY;
+  g.fillRect(belt.pick.x - 12, top - 21, 24, 10);
+  g.fillStyle = COLORS.GRAY;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.fillText('color', belt.pick.x, top - 32);
+
+  drawSensor(g, belt, 'start', 'IR start');
+  drawSensor(g, belt, 'count', 'IR counter');
+  drawSensor(g, belt, 'end',   'IR end');
+
+  blocksToDraw().forEach(function(b){
+    // a block still waiting to get on the belt stays inside the picture
+    var x = Math.max(27, Math.min(733, beltPointX(belt, b.x)));
+    drawBlock(g, x - 11, belt.pick.y - 11, b.color);
+  });
+}
+
+function drawSensor(g, belt, which, label){
+  var x  = beltPointX(belt, SENSOR_AT[which]);
+  var y  = belt.pick.y + 15;
+  var on = simSensor(which);
+
+  g.beginPath();
+  g.arc(x, y + 12, 6, 0, Math.PI * 2);
+  g.fillStyle = on ? '#22c55e' : '#33404f';
+  g.fill();
+
+  g.fillStyle = on ? '#22c55e' : COLORS.GRAY;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.fillText(label, x, y + 34);
+}
+
+
+/* ---------- the 3 boxes ---------- */
+
+function drawBins(g){
+  drawBin(g, settingValue('baseRedBox', 30),   COLORS.RED,   'red',   sim.counts.red);
+  drawBin(g, settingValue('baseGreenBox', 90), COLORS.GREEN, 'green', sim.counts.green);
+  drawBin(g, settingValue('baseBlueBox', 150), COLORS.BLUE,  'blue',  sim.counts.blue);
+}
+
+function drawBin(g, angle, color, label, count){
+  var p = cellPoint(angle, CELL.binRadius);
+
+  g.fillStyle = color + '33';
+  g.fillRect(p.x - 18, p.y - 18, 36, 36);
+  g.strokeStyle = color;
+  g.lineWidth = 2;
+  g.strokeRect(p.x - 18, p.y - 18, 36, 36);
+
+  // the name and the count stay INSIDE the box, so two boxes only cover
+  // each other when they are really too close on the table (under about
+  // 25 degrees apart they do not fit side by side)
+  g.fillStyle = color;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(label, p.x, p.y - 7);
+  g.fillText(count, p.x, p.y + 8);
+}
+
+
+/* ---------- the arm ---------- */
+
+function drawArmTop(g){
+  var reach = armReach(sim.angles.shoulder, sim.angles.elbow);
+  var tip   = cellPoint(sim.angles.base, reach);
+
+  var a     = (180 + sim.angles.base) * Math.PI / 180;
+  var ahead = {x: Math.cos(a), y: Math.sin(a)};    // away from the arm
+  var side  = {x: -ahead.y, y: ahead.x};           // across the arm
+
+  g.strokeStyle = '#22d3ee';
+  g.lineWidth = 11;
+  g.beginPath();
+  g.moveTo(CELL.pivot.x, CELL.pivot.y);
+  g.lineTo(tip.x, tip.y);
+  g.stroke();
+
+  // the claw: two jaws that open and close
+  var open   = settingValue('gripperOpen', 60);
+  var closed = settingValue('gripperClosed', 110);
+  var shut   = (sim.angles.gripper - open) / ((closed - open) || 1);
+  var spread = 13 - 8 * Math.max(0, Math.min(1, shut));
+
+  g.strokeStyle = '#5eead4';
+  g.lineWidth = 4;
+  [1, -1].forEach(function(way){
+    var root = {x: tip.x + side.x * spread * way, y: tip.y + side.y * spread * way};
+    g.beginPath();
+    g.moveTo(root.x - ahead.x * 9, root.y - ahead.y * 9);
+    g.lineTo(root.x + ahead.x * 12, root.y + ahead.y * 12);
+    g.stroke();
+  });
+
+  if(sim.holding){ drawBlock(g, tip.x - 11, tip.y - 11, sim.holding); }
+
+  // the foot is drawn last, so it covers the start of the boom
+  g.fillStyle = '#243040';
+  g.beginPath();
+  g.arc(CELL.pivot.x, CELL.pivot.y, 21, 0, Math.PI * 2);
+  g.fill();
+  drawJoint(g, CELL.pivot.x, CELL.pivot.y, 10);
+}
+
+function drawJoint(g, x, y, radius){
+  g.beginPath();
+  g.arc(x, y, radius, 0, Math.PI * 2);
+  g.fillStyle = '#0f1720';
+  g.fill();
+  g.strokeStyle = '#22d3ee';
+  g.lineWidth = 3;
+  g.stroke();
+}
+
+function drawBlock(g, x, y, color){
+  g.fillStyle = COLORS[color] || COLORS.GRAY;
+  g.fillRect(x, y, 22, 22);
+  g.strokeStyle = '#0f1720';
+  g.lineWidth = 2;
+  g.strokeRect(x, y, 22, 22);
+}
+
+// In the simulation we know every block. With a real ESP32 we only know
+// which sensor sees something, so we draw one block there.
+function blocksToDraw(){
+  if(demoMode){ return sim.blocks; }
+
+  var list = [];
+  if(simSensor('start')){ list.push({x:SENSOR_AT.start, color:'GRAY'}); }
+  if(simSensor('count')){ list.push({x:SENSOR_AT.count, color:'GRAY'}); }
+  if(simSensor('end')){   list.push({x:SENSOR_AT.end,   color:sim.lastColor}); }
+  return list;
+}
+
+/* ============================================================
+   THE SECOND VIEW : the arm from the side
+   ------------------------------------------------------------
+   Here you see the shoulder and the elbow working. The arm is
+   drawn with its real lengths, so the claw is exactly as far
+   and as high as your angles put it.
+   ============================================================ */
+
+var SIDE = {
+  pivot:   {x:380, y:340},  // the foot of the arm, on the table
+  belt:    {top:289},       // the top of the belt, 51 px over the table
+  binTop:  306,             // the rim of a box
+  binGap:  42,              // from the middle of one box to the next
+  binHalf: 19               // half the width of a box
+};
+
+// How high the claw is over the table (the top view uses the same
+// arm, but with cos instead of sin).
+function armHeight(shoulder, elbow){
+  var upper = Math.sin(shoulder * Math.PI / 180);
+  var fore  = Math.sin((shoulder + elbow - 90) * Math.PI / 180);
+  return CELL.scale * (CELL.upper * upper + CELL.fore * fore);
+}
+
+/*  Nothing in this picture moves: the 3 boxes are on the LEFT of the
+    arm and the belt is on the RIGHT, always at the same place. Only
+    the arm and the blocks move.
+
+    The arm swings to the side it is working on, and it is drawn with
+    its real lengths, so the claw is exactly as far and as high as
+    your angles put it.                                              */
+
+function sideBoxes(){
+  var list = [
+    {angle: settingValue('baseRedBox', 30),   color: COLORS.RED,   label: 'red'},
+    {angle: settingValue('baseGreenBox', 90), color: COLORS.GREEN, label: 'green'},
+    {angle: settingValue('baseBlueBox', 150), color: COLORS.BLUE,  label: 'blue'}
+  ];
+
+  // same order as in the top view: the smaller the angle, the more left
+  list.sort(function(a, b){ return a.angle - b.angle; });
+
+  var nearest = null;
+  list.forEach(function(box, i){
+    box.x    = SIDE.pivot.x - CELL.binRadius + (i - 1) * SIDE.binGap;
+    box.away = Math.abs(box.angle - sim.angles.base);
+    if(!nearest || box.away < nearest.away){ nearest = box; }
+  });
+  list.forEach(function(box){ box.near = (box === nearest && box.away < 25); });
+
+  return list;
+}
+
+// Is the arm working on the belt (right) or on the boxes (left)?
+function sideFacing(){
+  var boxes    = sideBoxes();
+  var beltAway = Math.abs(settingValue('baseAtBelt', 180) - sim.angles.base);
+  var boxAway  = Math.min(boxes[0].away, boxes[1].away, boxes[2].away);
+
+  return (beltAway <= boxAway) ? 1 : -1;    // +1 = right, -1 = left
+}
+
+
+/* ---------- the block that was just let go falls into its box ---------- */
+
+var fallingBlock = null;
+var lastHolding  = null;
+
+function updateFallingBlock(dt, claw, boxes){
+  if(lastHolding && !sim.holding && sideFacing() < 0){
+    var into = null;
+    boxes.forEach(function(box){ if(box.label.toUpperCase() === lastHolding){ into = box; } });
+
+    if(into){
+      fallingBlock = {color: lastHolding, fromX: claw.x, fromY: claw.y,
+                      toX: into.x, toY: SIDE.binTop + 14, t: 0};
+    }
+  }
+  lastHolding = sim.holding;
+
+  if(fallingBlock){
+    fallingBlock.t += dt / 450;
+    if(fallingBlock.t >= 1){ fallingBlock = null; }
+  }
+}
+
+function drawFallingBlock(g){
+  if(!fallingBlock){ return; }
+
+  var t = fallingBlock.t;
+  var x = fallingBlock.fromX + (fallingBlock.toX - fallingBlock.fromX) * t;
+  var y = fallingBlock.fromY + (fallingBlock.toY - fallingBlock.fromY) * t * t;  // it falls
+
+  drawBlock(g, x - 11, y - 11, fallingBlock.color);
+}
+
+
+function drawSideView(dt){
+  var g = el('simSide').getContext('2d');
+
+  g.clearRect(0, 0, 760, 400);
+  g.font = '11px system-ui, sans-serif';
+  g.lineCap = 'round';
+
+  title(g, 'FROM THE SIDE  -  the arm goes up and down', 20, 22);
+
+  var boxes = sideBoxes();
+  var beltX = SIDE.pivot.x + CELL.beltRadius;
+
+  drawSideBelt(g, beltX);
+  boxes.forEach(function(box){ drawSideBin(g, box); });
+
+  var claw = drawSideArm(g);
+  updateFallingBlock(dt, claw, boxes);
+  drawFallingBlock(g);
+
+  // The table is painted LAST: if you give the arm an angle that sends
+  // it under the table, it goes into the table instead of drawing
+  // over everything else.
+  g.fillStyle = '#111a24';
+  g.fillRect(0, SIDE.pivot.y + 2, 760, 400 - SIDE.pivot.y - 2);
+  g.strokeStyle = '#25313f';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(20, SIDE.pivot.y);
+  g.lineTo(740, SIDE.pivot.y);
+  g.stroke();
+
+  // the names go under the table, so they are written after it
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+
+  boxes.forEach(function(box){
+    g.fillStyle = box.near ? box.color : box.color + '88';
+    g.fillText(box.label, box.x, SIDE.pivot.y + 26);
+  });
+
+  g.fillStyle = '#22d3ee';
+  g.fillText('belt', beltX, SIDE.pivot.y + 26);
+
+  g.fillStyle = COLORS.GRAY;
+  g.textAlign = 'right';
+  g.fillText('shoulder ' + Math.round(sim.angles.shoulder) +
+             '    elbow ' + Math.round(sim.angles.elbow) +
+             '    claw ' + Math.round(sim.angles.gripper), 740, 22);
+}
+
+// The color of the block waiting at the end of the belt.
+function blockColorAtEnd(){
+  var block = simBlockAtEnd();
+  return block ? block.color : 'GRAY';
+}
+
+function drawSideBelt(g, x){
+  var top = SIDE.belt.top;
+
+  g.fillStyle = '#243040';
+  g.fillRect(x - 60, top, 120, 14);                            // the belt
+  g.fillRect(x - 52, top + 14, 8, SIDE.pivot.y - top - 14);    // its legs
+  g.fillRect(x + 44, top + 14, 8, SIDE.pivot.y - top - 14);
+
+  if(simSensor('end') && !sim.holding){                        // the block waiting
+    drawBlock(g, x - 11, top - 22, demoMode ? blockColorAtEnd() : sim.lastColor);
+  }
+}
+
+// An open box. The one the arm is turned to is bright, the others are pale.
+function drawSideBin(g, box){
+  var h = SIDE.pivot.y - SIDE.binTop;
+
+  g.fillStyle = box.color + (box.near ? '44' : '18');
+  g.fillRect(box.x - SIDE.binHalf, SIDE.binTop, SIDE.binHalf * 2, h);
+
+  g.strokeStyle = box.near ? box.color : box.color + '66';
+  g.lineWidth = box.near ? 3 : 2;
+  g.beginPath();
+  g.moveTo(box.x - SIDE.binHalf, SIDE.binTop);
+  g.lineTo(box.x - SIDE.binHalf, SIDE.pivot.y);
+  g.lineTo(box.x + SIDE.binHalf, SIDE.pivot.y);
+  g.lineTo(box.x + SIDE.binHalf, SIDE.binTop);
+  g.stroke();
+}
+
+function drawSideArm(g){
+  // 90 degrees = straight up, 0 = flat. The arm leans to the right for
+  // the belt and to the left for the boxes.
+  var dir = sideFacing();
+  var a1  = -sim.angles.shoulder * Math.PI / 180;
+  var a2  = -(sim.angles.shoulder + sim.angles.elbow - 90) * Math.PI / 180;
+
+  var upperLen = CELL.scale * CELL.upper;
+  var foreLen  = CELL.scale * CELL.fore;
+
+  var elbow = {x: SIDE.pivot.x + dir * upperLen * Math.cos(a1),
+               y: SIDE.pivot.y + upperLen * Math.sin(a1)};
+  var tip   = {x: elbow.x + dir * foreLen * Math.cos(a2),
+               y: elbow.y + foreLen * Math.sin(a2)};
+
+  // the two parts, in two colors so the elbow is easy to see
+  g.strokeStyle = '#22d3ee';
+  g.lineWidth = 11;
+  g.beginPath(); g.moveTo(SIDE.pivot.x, SIDE.pivot.y); g.lineTo(elbow.x, elbow.y); g.stroke();
+
+  g.strokeStyle = '#5eead4';
+  g.lineWidth = 9;
+  g.beginPath(); g.moveTo(elbow.x, elbow.y); g.lineTo(tip.x, tip.y); g.stroke();
+
+  drawJoint(g, elbow.x, elbow.y, 7);
+
+  // the claw, across the end of the forearm
+  var open   = settingValue('gripperOpen', 60);
+  var closed = settingValue('gripperClosed', 110);
+  var shut   = (sim.angles.gripper - open) / ((closed - open) || 1);
+  var spread = 13 - 8 * Math.max(0, Math.min(1, shut));
+
+  var ahead = {x: dir * Math.cos(a2), y: Math.sin(a2)};
+  var side  = {x: -ahead.y, y: ahead.x};
+
+  g.strokeStyle = '#5eead4';
+  g.lineWidth = 4;
+  [1, -1].forEach(function(way){
+    var root = {x: tip.x + side.x * spread * way, y: tip.y + side.y * spread * way};
+    g.beginPath();
+    g.moveTo(root.x, root.y);
+    g.lineTo(root.x + ahead.x * 13, root.y + ahead.y * 13);
+    g.stroke();
+  });
+
+  if(sim.holding){ drawBlock(g, tip.x - 11, tip.y - 11, sim.holding); }
+
+  // the foot, drawn last
+  g.fillStyle = '#243040';
+  g.fillRect(SIDE.pivot.x - 30, SIDE.pivot.y - 14, 60, 14);
+  drawJoint(g, SIDE.pivot.x, SIDE.pivot.y, 10);
+
+  return tip;              // where the claw is, for the falling block
+}
+
+
+/* ============================================================
+   START EVERYTHING
+   ============================================================ */
+
+var lastFrame = 0;
+
+function simLoop(now){
+  var dt = Math.min(60, now - lastFrame);
+  lastFrame = now;
+
+  if(demoMode){ simTick(dt); }    // no ESP32: we are the machine
+
+  // the drawing is only on the first page, no need to paint it otherwise
+  if(currentPage === 'machine'){
+    el('simMode').textContent = demoMode ? '- simulation'
+                                         : '- live picture of the real machine';
+    drawScene(dt);
+  }
+
+  requestAnimationFrame(simLoop);
+}
+
+buildJog();
+loadSettings();
+refresh();
+setInterval(refresh, 500);
+requestAnimationFrame(simLoop);
+</script>
+</body>
+</html>
